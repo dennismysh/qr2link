@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/decoded_qr.dart';
 import '../services/qr_decoder.dart';
@@ -22,40 +22,45 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _status;
   bool _busy = false;
 
+  /// Counts images, so a slow decode can't overwrite a newer image's result.
+  int _latest = 0;
+
   Future<void> _handleBytes(Uint8List bytes) async {
+    final id = ++_latest;
     setState(() {
       _busy = true;
       _preview = bytes;
       _results = const [];
       _status = null;
     });
+    var results = const <DecodedQr>[];
+    String? status;
     try {
-      final decoded = _decoder.decode(bytes);
-      setState(() {
-        _results = decoded;
-        _status = decoded.isEmpty ? 'No QR code found in this image.' : null;
-      });
+      results = await _decoder.decode(bytes);
+      if (results.isEmpty) status = 'No QR code found in this image.';
     } on QrDecodeException catch (e) {
-      setState(() => _status = e.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      status = e.message;
+    } catch (_) {
+      status = 'Something went wrong reading this image.';
     }
+    if (!mounted || id != _latest) return;
+    setState(() {
+      _busy = false;
+      _results = results;
+      _status = status;
+    });
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('qr2link'),
-        centerTitle: false,
-      ),
+      appBar: AppBar(title: const Text('qr2link'), centerTitle: false),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -67,10 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 DropZone(
                   onBytes: _handleBytes,
                   onError: _showError,
-                  child: _PreviewArea(
-                    preview: _preview,
-                    busy: _busy,
-                  ),
+                  child: _PreviewArea(preview: _preview, busy: _busy),
                 ),
                 if (_status != null) ...[
                   const SizedBox(height: 16),
@@ -82,8 +84,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.error_outline,
-                            color: theme.colorScheme.onErrorContainer),
+                        Icon(
+                          Icons.error_outline,
+                          color: theme.colorScheme.onErrorContainer,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -95,6 +99,13 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ],
                     ),
+                  ),
+                ],
+                if (_results.length > 1) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    '${_results.length} QR codes found',
+                    style: theme.textTheme.titleMedium,
                   ),
                 ],
                 for (final result in _results) ...[
@@ -131,7 +142,12 @@ class _PreviewArea extends StatelessWidget {
             if (preview != null)
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 320),
-                child: Image.memory(preview!, fit: BoxFit.contain),
+                child: Image.memory(
+                  preview!,
+                  fit: BoxFit.contain,
+                  // Some images can be decoded but not displayed, e.g. TIFF.
+                  errorBuilder: (_, _, _) => const SizedBox(height: 48),
+                ),
               ),
             if (busy)
               const Positioned.fill(

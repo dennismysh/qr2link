@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.5.4
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
@@ -16,11 +16,19 @@ dependencies:
   super_drag_and_drop: ^0.9.1
   super_clipboard: ^0.9.1
   url_launcher: ^6.3.1
+  material_ui: ^1.14.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
+  # Bundled so the web app doesn't download Roboto from Google at startup.
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Medium.ttf
+          weight: 500

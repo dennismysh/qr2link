@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:super_clipboard/super_clipboard.dart';
 import 'package:super_drag_and_drop/super_drag_and_drop.dart';
@@ -14,11 +14,18 @@ class DropZone extends StatefulWidget {
     required this.onBytes,
     required this.onError,
     required this.child,
+    @visibleForTesting this.readClipboard = _readSystemClipboard,
   });
 
   final BytesCallback onBytes;
   final void Function(String message) onError;
   final Widget child;
+
+  /// Completes with null when the platform has no clipboard access.
+  final Future<ClipboardReader?> Function() readClipboard;
+
+  static Future<ClipboardReader?> _readSystemClipboard() async =>
+      SystemClipboard.instance?.read();
 
   @override
   State<DropZone> createState() => _DropZoneState();
@@ -31,7 +38,9 @@ class _DropZoneState extends State<DropZone> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _focusNode.requestFocus());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _focusNode.requestFocus(),
+    );
   }
 
   @override
@@ -63,12 +72,11 @@ class _DropZoneState extends State<DropZone> {
   }
 
   Future<void> _pasteFromClipboard() async {
-    final clipboard = SystemClipboard.instance;
-    if (clipboard == null) {
+    final reader = await widget.readClipboard();
+    if (reader == null) {
       widget.onError('Clipboard is not available on this platform.');
       return;
     }
-    final reader = await clipboard.read();
     final format = _imageFormats.firstWhere(
       reader.canProvide,
       orElse: () => _imageFormats.first,
@@ -78,17 +86,13 @@ class _DropZoneState extends State<DropZone> {
       return;
     }
     final completer = Completer<Uint8List?>();
-    reader.getFile(
-      format,
-      (file) async {
-        try {
-          completer.complete(await file.readAll());
-        } catch (e) {
-          completer.complete(null);
-        }
-      },
-      onError: (_) => completer.complete(null),
-    );
+    reader.getFile(format, (file) async {
+      try {
+        completer.complete(await file.readAll());
+      } catch (e) {
+        completer.complete(null);
+      }
+    }, onError: (_) => completer.complete(null));
     final bytes = await completer.future;
     if (bytes == null) {
       widget.onError('Could not read image from clipboard.');
@@ -119,17 +123,13 @@ class _DropZoneState extends State<DropZone> {
       );
       if (!reader.canProvide(format)) continue;
       final completer = Completer<Uint8List?>();
-      reader.getFile(
-        format,
-        (file) async {
-          try {
-            completer.complete(await file.readAll());
-          } catch (_) {
-            completer.complete(null);
-          }
-        },
-        onError: (_) => completer.complete(null),
-      );
+      reader.getFile(format, (file) async {
+        try {
+          completer.complete(await file.readAll());
+        } catch (_) {
+          completer.complete(null);
+        }
+      }, onError: (_) => completer.complete(null));
       final bytes = await completer.future;
       if (bytes != null) {
         widget.onBytes(bytes);
@@ -142,14 +142,17 @@ class _DropZoneState extends State<DropZone> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Focus(
-      focusNode: _focusNode,
-      autofocus: true,
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyV, control: true): _pasteFromClipboard,
-          const SingleActivator(LogicalKeyboardKey.keyV, meta: true): _pasteFromClipboard,
-        },
+    // The shortcuts must wrap the focused node: key events only travel up from it.
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyV, control: true):
+            _pasteFromClipboard,
+        const SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+            _pasteFromClipboard,
+      },
+      child: Focus(
+        focusNode: _focusNode,
+        autofocus: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _focusNode.requestFocus(),
@@ -170,7 +173,7 @@ class _DropZoneState extends State<DropZone> {
                 ),
                 borderRadius: BorderRadius.circular(16),
                 color: _isDragOver
-                    ? theme.colorScheme.primaryContainer.withOpacity(0.25)
+                    ? theme.colorScheme.primaryContainer.withValues(alpha: 0.25)
                     : theme.colorScheme.surfaceContainerLow,
               ),
               padding: const EdgeInsets.all(24),
