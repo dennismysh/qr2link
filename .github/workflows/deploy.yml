@@ -1,17 +1,16 @@
-name: Deploy to GitHub Pages
+name: Test and deploy
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -23,7 +22,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.24.5
+          flutter-version: 3.50.4
 
       - run: flutter pub get
 
@@ -31,18 +30,25 @@ jobs:
 
       - run: flutter test
 
-      - run: flutter build web --release --base-href /qr2link/
+      # --no-web-resources-cdn serves the rendering engine from this site
+      # instead of Google's CDN.
+      - run: flutter build web --release --no-web-resources-cdn --base-href /qr2link/
 
       - name: SPA fallback (404.html -> index.html)
         run: cp build/web/index.html build/web/404.html
 
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: build/web
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
